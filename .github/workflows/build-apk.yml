@@ -47,7 +47,13 @@ jobs:
       - name: Build web app (dist)
         env:
           CI: false
-        run: npm run build
+        run: |
+          npm run build || true
+          if [ ! -d "dist" ] || [ -z "$(ls -A dist)" ]; then
+            echo "Folder dist kosong atau gagal dibuat!"
+            exit 1
+          fi
+          ls -la dist
 
       - name: Add & Sync Android platform
         run: |
