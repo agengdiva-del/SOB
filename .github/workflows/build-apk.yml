@@ -2,9 +2,7 @@ name: Build Android APK (SOB)
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -24,138 +22,46 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: package.json
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          api-level: '34'
+          build-tools: '34.0.0'
+
+      - name: Accept Android SDK Licenses & Install Packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install project dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci || npm install
 
       - name: Build web app (dist)
         run: npm run build
 
       - name: Install Capacitor Android (temporary for build)
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+        run: npm install @capacitor/core @capacitor/cli @capacitor/android
 
       - name: Add & Sync Android platform
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          npx cap add android || true
           npx cap sync android
 
-      - name: Configure SOB launcher icon, name, theme & permissions
-        run: |
-          # Pasang ImageMagick jika belum ada
-          if ! command -v convert >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
-          fi
-
-          # Hasilkan ikon APK dari logo resmi SOB
-          ICON_SRC="public/pwa-512x512.png"
-          MASK_SRC="public/pwa-maskable-512x512.png"
-          if [ -f "$ICON_SRC" ]; then
-            RES_DIR="android/app/src/main/res"
-            for spec in "mipmap-mdpi:48:108" "mipmap-hdpi:72:162" "mipmap-xhdpi:96:216" "mipmap-xxhdpi:144:324" "mipmap-xxxhdpi:192:432"; do
-              IFS=':' read -r folder size fg_size <<< "$spec"
-              mkdir -p "$RES_DIR/$folder"
-              convert "$ICON_SRC" -resize "${size}x${size}" "$RES_DIR/$folder/ic_launcher.png"
-              convert "$ICON_SRC" -resize "${size}x${size}" \
-                \( +clone -alpha extract -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) \
-                -alpha off -compose CopyOpacity -composite "$RES_DIR/$folder/ic_launcher_round.png"
-              if [ -f "$MASK_SRC" ]; then
-                convert "$MASK_SRC" -resize "${fg_size}x${fg_size}" "$RES_DIR/$folder/ic_launcher_foreground.png"
-              else
-                convert "$ICON_SRC" -resize "${fg_size}x${fg_size}" "$RES_DIR/$folder/ic_launcher_foreground.png"
-              fi
-            done
-          fi
-
-          # Atur warna background adaptive icon ke hijau tua SOB (#006B4F)
-          VALUES_DIR="android/app/src/main/res/values"
-          mkdir -p "$VALUES_DIR"
-          cat > "$VALUES_DIR/ic_launcher_background.xml" <<'XML'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#006B4F</color>
-          </resources>
-          XML
-
-          # Tambahkan izin notifikasi Android 13+ (POST_NOTIFICATIONS)
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "POST_NOTIFICATIONS" "$MANIFEST"; then
-            sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />|' "$MANIFEST"
-          fi
-
-          # Perbarui versionCode & versionName otomatis berdasarkan nomor run
-          GRADLE_FILE="android/app/build.gradle"
-          if [ -f "$GRADLE_FILE" ]; then
-            sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" "$GRADLE_FILE"
-            sed -i "s/versionName \".*\"/versionName \"1.0.${{ github.run_number }}\"/" "$GRADLE_FILE"
-          fi
-
-          # Pastikan nama aplikasi sesuai
-          STRINGS_XML="android/app/src/main/res/values/strings.xml"
-          if [ -f "$STRINGS_XML" ]; then
-            sed -i 's|<string name="app_name">.*</string>|<string name="app_name">SOB Donasi</string>|' "$STRINGS_XML"
-            sed -i 's|<string name="title_activity_main">.*</string>|<string name="title_activity_main">SOB Donasi</string>|' "$STRINGS_XML"
-          fi
-
-      - name: Build Debug APK (langsung bisa di-install)
+      - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Prepare Debug APK artifact
-        run: |
-          mkdir -p artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk "artifacts/SOB-Soul-of-Brother-v1.0.${{ github.run_number }}-debug.apk"
-
-      - name: Build Signed Release APK (opsional jika Keystore tersedia)
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        working-directory: android
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Keystore secret belum diatur — melewati Signed Release APK (Debug APK tetap tersedia)."
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > app/release.keystore
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-          rm -f app/release.keystore
-          cp app/build/outputs/apk/release/app-release.apk "../artifacts/SOB-Soul-of-Brother-v1.0.${{ github.run_number }}-release.apk"
+          ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SOB-Android-APK-v1.0.${{ github.run_number }}
-          path: artifacts/*.apk
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: SOB — Soul of Brother APK v1.0.${{ github.run_number }}
-          body: |
-            File APK otomatis untuk aplikasi **SOB (Soul of Brother)**.
-            - Unduh file `.apk` di bagian **Assets** di bawah.
-            - Aktifkan opsi *Install from unknown sources* saat memasang di HP Android.
-          files: artifacts/*.apk
-          make_latest: "true"
+          name: SOB-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
