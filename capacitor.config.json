@@ -1,0 +1,22 @@
+{
+  "appId": "org.sob.soulofbrother",
+  "appName": "SOB Donasi",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#006B4F",
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1800,
+      "backgroundColor": "#006B4F",
+      "showSpinner": false
+    }
+  }
+}

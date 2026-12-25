@@ -1,0 +1,6 @@
+{
+  "name": "SOB — Soul of Brother",
+  "description": "Platform organisasi sosial Soul of Brother untuk menghimpun donasi masyarakat, mengelola donasi rutin mulai Rp5.000/bulan, dan melaporkan penyaluran bantuan secara transparan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

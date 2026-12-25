@@ -1,0 +1,479 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'aluncell@gmail.com';
+    }
+
+    function getUserRole() {
+      return exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role
+        : 'donatur';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin() || (isVerifiedUser() && getUserRole() == 'super_admin');
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isVerifiedUser() && getUserRole() == 'admin');
+    }
+
+    function isFinanceStaff() {
+      return isAdmin() || (isVerifiedUser() && getUserRole() == 'bendahara');
+    }
+
+    function isStaff() {
+      return isFinanceStaff() || (isVerifiedUser() && getUserRole() == 'relawan');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (NO resource/existing inside helpers)
+    // ------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'memberNumber', 'cardCode', 'status', 'privacyAccepted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'address', 'role', 'memberNumber', 'cardCode', 'status', 'whatsappConsent', 'privacyAccepted', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && isOptionalString(data, 'phone', 24)
+        && isOptionalString(data, 'address', 300)
+        && data.role in ['donatur', 'relawan', 'bendahara', 'admin', 'super_admin']
+        && data.memberNumber is string && data.memberNumber.size() <= 32 && data.memberNumber.matches('^SOB-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && data.cardCode is string && data.cardCode.size() >= 6 && data.cardCode.size() <= 64 && data.cardCode.matches('^[a-zA-Z0-9_-]+$')
+        && data.status in ['aktif', 'nonaktif']
+        && (!( 'whatsappConsent' in data ) || data.whatsappConsent is bool)
+        && data.privacyAccepted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['userId', 'role', 'assignedBy', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'role', 'assignedBy', 'updatedAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.role in ['donatur', 'relawan', 'bendahara', 'admin', 'super_admin']
+        && data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data) {
+      return data.keys().hasAll(['userId', 'memberNumber', 'displayName', 'status', 'cardCode', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'memberNumber', 'displayName', 'status', 'cardCode', 'joinedAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.memberNumber is string && data.memberNumber.size() <= 32 && data.memberNumber.matches('^SOB-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.status in ['aktif', 'nonaktif']
+        && data.cardCode is string && data.cardCode.size() >= 6 && data.cardCode.size() <= 64 && data.cardCode.matches('^[a-zA-Z0-9_-]+$')
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidProgram(data) {
+      return data.keys().hasAll(['title', 'category', 'description', 'imageKey', 'location', 'targetAmount', 'collectedAmount', 'disbursedAmount', 'beneficiariesCount', 'status', 'featured', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'category', 'description', 'imageKey', 'location', 'targetAmount', 'collectedAmount', 'disbursedAmount', 'beneficiariesCount', 'executionDate', 'status', 'featured', 'documentationNote', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.category in ['pangan', 'pendidikan', 'rumah', 'kesehatan', 'bencana', 'lainnya']
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.imageKey in ['pangan', 'pendidikan', 'rumah', 'kesehatan', 'bencana', 'lainnya']
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 160
+        && data.targetAmount is number && data.targetAmount >= 0 && data.targetAmount <= 100000000000
+        && data.collectedAmount is number && data.collectedAmount >= 0 && data.collectedAmount <= 100000000000
+        && data.disbursedAmount is number && data.disbursedAmount >= 0 && data.disbursedAmount <= 100000000000
+        && data.beneficiariesCount is number && data.beneficiariesCount >= 0 && data.beneficiariesCount <= 10000000
+        && isOptionalString(data, 'executionDate', 32)
+        && data.status in ['Direncanakan', 'Penggalangan Dana', 'Pelaksanaan', 'Selesai', 'Dibatalkan']
+        && data.featured is bool
+        && isOptionalString(data, 'documentationNote', 1000)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDonationPlan(data) {
+      return data.keys().hasAll(['userId', 'programId', 'programTitle', 'amount', 'reminderDay', 'paymentMethod', 'planType', 'autoDebitConsent', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'programId', 'programTitle', 'amount', 'reminderDay', 'paymentMethod', 'planType', 'autoDebitConsent', 'status', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128
+        && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.amount is number && data.amount >= 5000 && data.amount <= 10000000000
+        && data.reminderDay is number && data.reminderDay >= 1 && data.reminderDay <= 28
+        && data.paymentMethod in ['QRIS', 'Virtual Account', 'Transfer Bank', 'E-Wallet']
+        && data.planType in ['pengingat', 'otomatis_disetujui']
+        && data.autoDebitConsent is bool
+        && (data.planType == 'pengingat' || data.autoDebitConsent == true)
+        && data.status in ['aktif', 'menunggu_pembayaran', 'sudah_dibayar', 'terlambat', 'dijeda', 'dihentikan']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['userId', 'donorDisplayName', 'isAnonymous', 'programId', 'programTitle', 'planId', 'amount', 'paymentMethod', 'paymentStatus', 'paymentReference', 'idempotencyKey', 'provider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'donorDisplayName', 'isAnonymous', 'programId', 'programTitle', 'planId', 'amount', 'paymentMethod', 'paymentStatus', 'paymentReference', 'idempotencyKey', 'provider', 'notes', 'verifiedBy', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.donorDisplayName is string && data.donorDisplayName.size() >= 1 && data.donorDisplayName.size() <= 100
+        && data.isAnonymous is bool
+        && data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128 && data.programId.matches('^[a-zA-Z0-9_-]+$')
+        && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.planId is string && data.planId.size() <= 128
+        && data.amount is number && data.amount >= 5000 && data.amount <= 10000000000
+        && data.paymentMethod in ['QRIS', 'Virtual Account', 'Transfer Bank', 'E-Wallet']
+        && data.paymentStatus in ['menunggu_pembayaran', 'diverifikasi', 'gagal', 'dibatalkan', 'dikembalikan']
+        && data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 80 && data.paymentReference.matches('^[a-zA-Z0-9_-]+$')
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 100 && data.idempotencyKey.matches('^[a-zA-Z0-9_-]+$')
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 64
+        && isOptionalString(data, 'notes', 300)
+        && isOptionalString(data, 'verifiedBy', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicDonation(data) {
+      return data.keys().hasAll(['donorLabel', 'programId', 'programTitle', 'amount', 'paymentMethod', 'verifiedAt'])
+        && data.keys().hasOnly(['donorLabel', 'programId', 'programTitle', 'amount', 'paymentMethod', 'verifiedAt'])
+        && data.donorLabel is string && data.donorLabel.size() >= 1 && data.donorLabel.size() <= 100
+        && data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128
+        && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.amount is number && data.amount >= 5000 && data.amount <= 10000000000
+        && data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40
+        && data.verifiedAt is timestamp;
+    }
+
+    function isValidDisbursement(data) {
+      return data.keys().hasAll(['programId', 'programTitle', 'amount', 'beneficiariesCount', 'description', 'recipientCategory', 'approvedBy', 'approvedByName', 'createdAt'])
+        && data.keys().hasOnly(['programId', 'programTitle', 'amount', 'beneficiariesCount', 'description', 'recipientCategory', 'approvedBy', 'approvedByName', 'receiptNote', 'createdAt'])
+        && data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128 && data.programId.matches('^[a-zA-Z0-9_-]+$')
+        && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 120
+        && data.amount is number && data.amount >= 1 && data.amount <= 10000000000
+        && data.beneficiariesCount is number && data.beneficiariesCount >= 0 && data.beneficiariesCount <= 1000000
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 500
+        && data.recipientCategory is string && data.recipientCategory.size() >= 2 && data.recipientCategory.size() <= 100
+        && data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 128
+        && data.approvedByName is string && data.approvedByName.size() >= 2 && data.approvedByName.size() <= 100
+        && isOptionalString(data, 'receiptNote', 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'type', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'message', 'type', 'isRead', 'relatedId', 'createdAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 500
+        && data.type in ['pengingat', 'pembayaran', 'program', 'laporan', 'pengumuman']
+        && data.isRead is bool
+        && isOptionalString(data, 'relatedId', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'actorName', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 100
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 64
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPublicStats(data) {
+      return data.keys().hasAll(['totalCollected', 'totalDisbursed', 'totalDonors', 'totalBeneficiaries', 'activePrograms', 'updatedAt'])
+        && data.keys().hasOnly(['totalCollected', 'totalDisbursed', 'totalDonors', 'totalBeneficiaries', 'activePrograms', 'updatedAt'])
+        && data.totalCollected is number && data.totalCollected >= 0
+        && data.totalDisbursed is number && data.totalDisbursed >= 0
+        && data.totalDonors is number && data.totalDonors >= 0
+        && data.totalBeneficiaries is number && data.totalBeneficiaries >= 0
+        && data.activePrograms is number && data.activePrograms >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['gatewayMode', 'gatewayName', 'qrisEnabled', 'vaEnabled', 'ewalletEnabled', 'bankTransferEnabled', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['gatewayMode', 'gatewayName', 'qrisEnabled', 'vaEnabled', 'ewalletEnabled', 'bankTransferEnabled', 'bankInfo', 'orgPhone', 'orgEmail', 'orgAddress', 'updatedBy', 'updatedAt'])
+        && data.gatewayMode in ['belum_dikonfigurasi', 'sandbox', 'aktif']
+        && data.gatewayName is string && data.gatewayName.size() <= 80
+        && data.qrisEnabled is bool
+        && data.vaEnabled is bool
+        && data.ewalletEnabled is bool
+        && data.bankTransferEnabled is bool
+        && isOptionalString(data, 'bankInfo', 240)
+        && isOptionalString(data, 'orgPhone', 40)
+        && isOptionalString(data, 'orgEmail', 120)
+        && isOptionalString(data, 'orgAddress', 240)
+        && data.updatedBy is string && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isFinanceStaff() || isAdmin());
+      allow list: if isAdmin() || isFinanceStaff();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().privacyAccepted == true
+        && (incoming().role == 'donatur' || (incoming().role == 'super_admin' && isBootstrapSuperAdmin()))
+        && incoming().status == 'aktif'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().memberNumber == existing().memberNumber
+            && incoming().cardCode == existing().cardCode
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'whatsappConsent', 'updatedAt']))
+          || (isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'role', 'status', 'whatsappConsent', 'updatedAt']))
+          || (isAdmin()
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'status', 'whatsappConsent', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin() || isAdmin());
+      allow list: if isSuperAdmin() || isAdmin();
+      allow create, update: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidRole(incoming())
+        && incoming().userId == userId
+        && incoming().assignedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /memberships/{cardCode} {
+      allow get: if isValidId(cardCode);
+      allow list: if isAdmin() || isFinanceStaff();
+      allow create: if isValidId(cardCode)
+        && isVerifiedUser()
+        && isValidMembership(incoming())
+        && incoming().cardCode == cardCode
+        && incoming().joinedAt == request.time
+        && (incoming().userId == request.auth.uid && incoming().status == 'aktif');
+      allow update: if isValidId(cardCode)
+        && isValidMembership(incoming())
+        && incoming().userId == existing().userId
+        && incoming().memberNumber == existing().memberNumber
+        && incoming().cardCode == existing().cardCode
+        && incoming().joinedAt == existing().joinedAt
+        && (
+          (isOwner(existing().userId)
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status']))
+        );
+      allow delete: if false;
+    }
+
+    match /programs/{programId} {
+      allow get: if isValidId(programId);
+      allow list: if true;
+      allow create: if isValidId(programId)
+        && isAdmin()
+        && isValidProgram(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(programId)
+        && isValidProgram(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'imageKey', 'location', 'targetAmount', 'collectedAmount', 'disbursedAmount', 'beneficiariesCount', 'executionDate', 'status', 'featured', 'documentationNote', 'updatedAt']))
+          || (isFinanceStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['collectedAmount', 'disbursedAmount', 'beneficiariesCount', 'updatedAt']))
+          || (isStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['documentationNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(programId) && isSuperAdmin();
+    }
+
+    match /donation_plans/{planId} {
+      allow get: if isValidId(planId) && (isOwner(existing().userId) || isFinanceStaff());
+      allow list: if isFinanceStaff() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(planId)
+        && isVerifiedUser()
+        && isValidDonationPlan(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['aktif', 'menunggu_pembayaran']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(planId)
+        && isValidDonationPlan(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().userId)
+            && existing().status != 'dihentikan'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'reminderDay', 'paymentMethod', 'planType', 'autoDebitConsent', 'status', 'updatedAt']))
+          || (isFinanceStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && (isOwner(existing().userId) || isFinanceStaff());
+      allow list: if isFinanceStaff() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(donationId)
+        && isVerifiedUser()
+        && isValidDonation(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().paymentStatus == 'menunggu_pembayaran'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/programs/$(incoming().programId));
+      allow update: if isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().userId == existing().userId
+        && incoming().programId == existing().programId
+        && incoming().amount == existing().amount
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().userId)
+            && existing().paymentStatus == 'menunggu_pembayaran'
+            && incoming().paymentStatus == 'dibatalkan'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt']))
+          || (isFinanceStaff()
+            && incoming().verifiedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'verifiedBy', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /public_donations/{donationId} {
+      allow get: if isValidId(donationId);
+      allow list: if true;
+      allow create: if isValidId(donationId)
+        && isFinanceStaff()
+        && isValidPublicDonation(incoming())
+        && incoming().verifiedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /disbursements/{disbursementId} {
+      allow get: if isValidId(disbursementId);
+      allow list: if true;
+      allow create: if isValidId(disbursementId)
+        && isFinanceStaff()
+        && isValidDisbursement(incoming())
+        && incoming().approvedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/programs/$(incoming().programId));
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (isVerifiedUser() && incoming().userId == request.auth.uid && incoming().isRead == false)
+          || isFinanceStaff()
+        );
+      allow update: if isValidId(notificationId)
+        && isOwner(existing().userId)
+        && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isValidId(notificationId) && isOwner(existing().userId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isFinanceStaff() || isAdmin());
+      allow list: if isFinanceStaff() || isAdmin();
+      allow create: if isValidId(logId)
+        && isStaff()
+        && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /stats/{statId} {
+      allow get: if isValidId(statId);
+      allow list: if false;
+      allow create, update: if isValidId(statId)
+        && isFinanceStaff()
+        && isValidPublicStats(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /app_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && isSuperAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+  }
+}

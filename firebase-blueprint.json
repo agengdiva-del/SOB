@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private SOB member and donor account profile containing personal contact information.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "address": { "type": "string", "maxLength": 300 },
+        "role": { "type": "string", "enum": ["donatur", "relawan", "bendahara", "admin", "super_admin"] },
+        "memberNumber": { "type": "string", "maxLength": 32, "pattern": "^SOB-[0-9]{4}-[A-Z0-9]{4,8}$" },
+        "cardCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "whatsappConsent": { "type": "boolean" },
+        "privacyAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "memberNumber", "cardCode", "status", "privacyAccepted", "createdAt", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "RBAC role assignment controlled strictly by Super Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "role": { "type": "string", "enum": ["donatur", "relawan", "bendahara", "admin", "super_admin"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "assignedBy", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Publicly verifiable digital membership card record without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "memberNumber": { "type": "string", "maxLength": 32, "pattern": "^SOB-[0-9]{4}-[A-Z0-9]{4,8}$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "cardCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberNumber", "displayName", "status", "cardCode", "joinedAt"]
+    },
+    "Program": {
+      "title": "Program",
+      "description": "Social donation program managed by SOB administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["pangan", "pendidikan", "rumah", "kesehatan", "bencana", "lainnya"] },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "imageKey": { "type": "string", "enum": ["pangan", "pendidikan", "rumah", "kesehatan", "bencana", "lainnya"] },
+        "location": { "type": "string", "maxLength": 160 },
+        "targetAmount": { "type": "number" },
+        "collectedAmount": { "type": "number" },
+        "disbursedAmount": { "type": "number" },
+        "beneficiariesCount": { "type": "number" },
+        "executionDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Direncanakan", "Penggalangan Dana", "Pelaksanaan", "Selesai", "Dibatalkan"] },
+        "featured": { "type": "boolean" },
+        "documentationNote": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "description", "imageKey", "location", "targetAmount", "collectedAmount", "disbursedAmount", "beneficiariesCount", "status", "featured", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DonationPlan": {
+      "title": "DonationPlan",
+      "description": "Monthly recurring donation schedule (minimum Rp5.000).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "programId": { "type": "string", "maxLength": 128 },
+        "programTitle": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "reminderDay": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["QRIS", "Virtual Account", "Transfer Bank", "E-Wallet"] },
+        "planType": { "type": "string", "enum": ["pengingat", "otomatis_disetujui"] },
+        "autoDebitConsent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["aktif", "menunggu_pembayaran", "sudah_dibayar", "terlambat", "dijeda", "dihentikan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "programId", "programTitle", "amount", "reminderDay", "paymentMethod", "planType", "autoDebitConsent", "status", "createdAt", "updatedAt"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Individual donation transaction awaiting or holding official verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "donorDisplayName": { "type": "string", "maxLength": 100 },
+        "isAnonymous": { "type": "boolean" },
+        "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "programTitle": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["QRIS", "Virtual Account", "Transfer Bank", "E-Wallet"] },
+        "paymentStatus": { "type": "string", "enum": ["menunggu_pembayaran", "diverifikasi", "gagal", "dibatalkan", "dikembalikan"] },
+        "paymentReference": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "idempotencyKey": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "provider": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "donorDisplayName", "isAnonymous", "programId", "programTitle", "planId", "amount", "paymentMethod", "paymentStatus", "paymentReference", "idempotencyKey", "provider", "createdAt", "updatedAt"]
+    },
+    "PublicDonation": {
+      "title": "PublicDonation",
+      "description": "Public transparency ledger entry containing zero PII.",
+      "type": "object",
+      "properties": {
+        "donorLabel": { "type": "string", "maxLength": 100 },
+        "programId": { "type": "string", "maxLength": 128 },
+        "programTitle": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["donorLabel", "programId", "programTitle", "amount", "paymentMethod", "verifiedAt"]
+    },
+    "Disbursement": {
+      "title": "Disbursement",
+      "description": "Verified distribution of funds to social program beneficiaries.",
+      "type": "object",
+      "properties": {
+        "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "programTitle": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "beneficiariesCount": { "type": "number" },
+        "description": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "recipientCategory": { "type": "string", "maxLength": 100 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 100 },
+        "receiptNote": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["programId", "programTitle", "amount", "beneficiariesCount", "description", "recipientCategory", "approvedBy", "approvedByName", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification for reminders, payment updates, and announcements.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "type": { "type": "string", "enum": ["pengingat", "pembayaran", "program", "laporan", "pengumuman"] },
+        "isRead": { "type": "boolean" },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only audit trail for financial and administrative actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorName", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "PublicStats": {
+      "title": "PublicStats",
+      "description": "Aggregated non-PII financial and program impact totals.",
+      "type": "object",
+      "properties": {
+        "totalCollected": { "type": "number" },
+        "totalDisbursed": { "type": "number" },
+        "totalDonors": { "type": "number" },
+        "totalBeneficiaries": { "type": "number" },
+        "activePrograms": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalCollected", "totalDisbursed", "totalDonors", "totalBeneficiaries", "activePrograms", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Public non-secret organization and payment gateway configuration status.",
+      "type": "object",
+      "properties": {
+        "gatewayMode": { "type": "string", "enum": ["belum_dikonfigurasi", "sandbox", "aktif"] },
+        "gatewayName": { "type": "string", "maxLength": 80 },
+        "qrisEnabled": { "type": "boolean" },
+        "vaEnabled": { "type": "boolean" },
+        "ewalletEnabled": { "type": "boolean" },
+        "bankTransferEnabled": { "type": "boolean" },
+        "bankInfo": { "type": "string", "maxLength": 240 },
+        "orgPhone": { "type": "string", "maxLength": 40 },
+        "orgEmail": { "type": "string", "maxLength": 120 },
+        "orgAddress": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gatewayMode", "gatewayName", "qrisEnabled", "vaEnabled", "ewalletEnabled", "bankTransferEnabled", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private member profile documents restricted to owner and authorized staff."
+    },
+    "/roles/{userId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "RBAC role mapping controlled strictly by super admin."
+    },
+    "/memberships/{cardCode}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Publicly verifiable non-PII membership card registry keyed by cardCode."
+    },
+    "/programs/{programId}": {
+      "schema": { "$ref": "#/entities/Program" },
+      "description": "Social donation programs publicly viewable by visitors and donors."
+    },
+    "/donation_plans/{planId}": {
+      "schema": { "$ref": "#/entities/DonationPlan" },
+      "description": "Recurring donation plans owned by donors."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Private donation transactions verified by authorized finance staff."
+    },
+    "/public_donations/{donationId}": {
+      "schema": { "$ref": "#/entities/PublicDonation" },
+      "description": "Non-PII public ledger of verified donations."
+    },
+    "/disbursements/{disbursementId}": {
+      "schema": { "$ref": "#/entities/Disbursement" },
+      "description": "Transparent public record of fund disbursements."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private per-user notifications."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit log for admin and financial mutations."
+    },
+    "/stats/{statId}": {
+      "schema": { "$ref": "#/entities/PublicStats" },
+      "description": "Aggregated public impact counters."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Organization contact info and payment gateway readiness flags (no secrets)."
+    }
+  }
+}
